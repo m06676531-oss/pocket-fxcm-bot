@@ -4,9 +4,10 @@ from flask import Flask
 import telebot
 from telebot import types
 from tradingview_ta import TA_Handler, Interval
+import yfinance as yf
 
 # Put your Telegram Bot Token inside the quotes
-API_TOKEN = '9077092781:AAEsUaehtVmawbqX4_hbp1Fc5uiYOOnzJtg'
+API_TOKEN = '9077092781:AAGJaZ6m4lyRrFvPFc_a80fl3ZdQ0PRR_AU'
 bot = telebot.TeleBot(API_TOKEN)
 
 app = Flask(__name__)
@@ -72,50 +73,62 @@ def analyze_market(call):
     else:
         tf = Interval.INTERVAL_15_MINUTES
     
-    analysis = None
-    source_used = "FXCM"
-    
-    # Try FXCM first, fallback to FX_IDC if unavailable
+    signal = None
+    details = ""
+
+    # 1. Try TradingView (FXCM / FX_IDC) with 5-second timeout
     for exchange_name in ["FXCM", "FX_IDC"]:
         try:
             handler = TA_Handler(
                 symbol=symbol,
                 screener="forex",
                 exchange=exchange_name,
-                interval=tf
+                interval=tf,
+                timeout=5
             )
             analysis = handler.get_analysis()
-            source_used = exchange_name
+            rec = analysis.summary['RECOMMENDATION']
+            buy_c = analysis.summary['BUY']
+            sell_c = analysis.summary['SELL']
+            
+            if rec in ["BUY", "STRONG_BUY"]:
+                signal = "🟢 UP (CALL)"
+            elif rec in ["SELL", "STRONG_SELL"]:
+                signal = "🔴 DOWN (PUT)"
+            else:
+                signal = "⚪ NEUTRAL (Wait)"
+            
+            details = f"Source: {exchange_name} | Buy: {buy_c}, Sell: {sell_c}"
             break
         except Exception:
             continue
-            
-    if analysis is None:
-        bot.edit_message_text(
-            chat_id=chat_id,
-            message_id=call.message.message_id,
-            text="⚠️ Market is currently closed (Weekend) or data is unavailable. Try again on Monday."
-        )
-        return
 
-    rec = analysis.summary['RECOMMENDATION']
-    buy_count = analysis.summary['BUY']
-    sell_count = analysis.summary['SELL']
-    
-    if rec in ["BUY", "STRONG_BUY"]:
-        signal = "🟢 UP (CALL)"
-    elif rec in ["SELL", "STRONG_SELL"]:
-        signal = "🔴 DOWN (PUT)"
-    else:
-        signal = "⚪ NEUTRAL (Wait, no clear signal)"
+    # 2. Fallback to Yahoo Finance if TradingView is closed/blocked
+    if signal is None:
+        try:
+            df = yf.download(f"{symbol}=X", period="5d", interval="5m", progress=False)
+            if not df.empty and len(df) >= 15:
+                closes = df['Close'].squeeze()
+                ema5 = closes.ewm(span=5).mean().iloc[-1]
+                ema15 = closes.ewm(span=15).mean().iloc[-1]
+                if ema5 > ema15:
+                    signal = "🟢 UP (CALL)"
+                else:
+                    signal = "🔴 DOWN (PUT)"
+                details = "Source: Global Forex (Last Close)"
+        except Exception:
+            pass
+
+    if signal is None:
+        signal = "⚠️ Market Closed (Weekend)"
+        details = "Try again on Monday when Forex opens."
 
     result_text = (
-        f"📊 **Market Analysis ({source_used}):**\n\n"
+        f"📊 **Market Analysis:**\n\n"
         f"🔹 **Asset:** {asset_name}\n"
         f"⏱ **Expiration:** {trade_time} min\n"
         f"📈 **Signal:** {signal}\n\n"
-        f"📋 *Indicators Summary:*\n"
-        f"Buy: {buy_count} | Sell: {sell_count}"
+        f"📋 _{details}_"
     )
     
     markup = types.InlineKeyboardMarkup()
@@ -128,6 +141,6 @@ def restart(call):
     send_welcome(call.message)
 
 if __name__ == "__main__":
+    bot.remove_webhook()
     threading.Thread(target=run_web).start()
-    bot.polling(none_stop=True)
-
+    bot.polling(none_stop=True, skip_pending=True)
