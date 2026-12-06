@@ -1,4 +1,3 @@
-
 import os
 import threading
 from flask import Flask
@@ -10,7 +9,6 @@ from tradingview_ta import TA_Handler, Interval
 API_TOKEN = '9077092781:AAEsUaehtVmawbqX4_hbp1Fc5uiYOOnzJtg'
 bot = telebot.TeleBot(API_TOKEN)
 
-# Mini web server so Render Free Web Service stays alive
 app = Flask(__name__)
 
 @app.route('/')
@@ -21,7 +19,6 @@ def run_web():
     port = int(os.environ.get("PORT", 8080))
     app.run(host="0.0.0.0", port=port)
 
-# All 21 currency pairs (FXCM source)
 ASSETS = {
     "EUR/JPY": "EURJPY", "EUR/CAD": "EURCAD", "AUD/CAD": "AUDCAD",
     "AUD/CHF": "AUDCHF", "AUD/USD": "AUDUSD", "CAD/CHF": "CADCHF",
@@ -39,7 +36,7 @@ def send_welcome(message):
     markup = types.InlineKeyboardMarkup(row_width=3)
     buttons = [types.InlineKeyboardButton(text=name, callback_data=f"asset_{name}") for name in ASSETS.keys()]
     markup.add(*buttons)
-    bot.send_message(message.chat.id, "Select a currency pair (FXCM):", reply_markup=markup)
+    bot.send_message(message.chat.id, "Select a currency pair:", reply_markup=markup)
 
 @bot.callback_query_handler(func=lambda call: call.data.startswith("asset_"))
 def select_time(call):
@@ -54,7 +51,7 @@ def select_time(call):
     bot.edit_message_text(
         chat_id=call.message.chat.id,
         message_id=call.message.message_id,
-        text=f"Asset: **{asset_name}** (FXCM)\nSelect expiration time:",
+        text=f"Asset: **{asset_name}**\nSelect expiration time:",
         parse_mode="Markdown",
         reply_markup=markup
     )
@@ -66,7 +63,7 @@ def analyze_market(call):
     asset_name = user_data.get(chat_id, "EUR/USD")
     symbol = ASSETS[asset_name]
     
-    bot.edit_message_text(chat_id=chat_id, message_id=call.message.message_id, text="⏳ Analyzing FXCM market data...")
+    bot.edit_message_text(chat_id=chat_id, message_id=call.message.message_id, text="⏳ Analyzing market data...")
     
     if trade_time in ["1", "2"]:
         tf = Interval.INTERVAL_1_MINUTE
@@ -75,41 +72,56 @@ def analyze_market(call):
     else:
         tf = Interval.INTERVAL_15_MINUTES
     
-    try:
-        handler = TA_Handler(
-            symbol=symbol,
-            screener="forex",
-            exchange="FXCM",
-            interval=tf
+    analysis = None
+    source_used = "FXCM"
+    
+    # Try FXCM first, fallback to FX_IDC if unavailable
+    for exchange_name in ["FXCM", "FX_IDC"]:
+        try:
+            handler = TA_Handler(
+                symbol=symbol,
+                screener="forex",
+                exchange=exchange_name,
+                interval=tf
+            )
+            analysis = handler.get_analysis()
+            source_used = exchange_name
+            break
+        except Exception:
+            continue
+            
+    if analysis is None:
+        bot.edit_message_text(
+            chat_id=chat_id,
+            message_id=call.message.message_id,
+            text="⚠️ Market is currently closed (Weekend) or data is unavailable. Try again on Monday."
         )
-        analysis = handler.get_analysis()
-        rec = analysis.summary['RECOMMENDATION']
-        buy_count = analysis.summary['BUY']
-        sell_count = analysis.summary['SELL']
-        
-        if rec in ["BUY", "STRONG_BUY"]:
-            signal = "🟢 UP (CALL)"
-        elif rec in ["SELL", "STRONG_SELL"]:
-            signal = "🔴 DOWN (PUT)"
-        else:
-            signal = "⚪ NEUTRAL (Wait, no clear signal)"
+        return
 
-        result_text = (
-            f"📊 **FXCM Market Analysis:**\n\n"
-            f"🔹 **Asset:** {asset_name}\n"
-            f"⏱ **Expiration:** {trade_time} min\n"
-            f"📈 **Signal:** {signal}\n\n"
-            f"📋 *Indicators Summary:*\n"
-            f"Buy: {buy_count} | Sell: {sell_count}"
-        )
-        
-        markup = types.InlineKeyboardMarkup()
-        markup.add(types.InlineKeyboardButton("🔄 New Analysis", callback_data="restart"))
-        
-        bot.edit_message_text(chat_id=chat_id, message_id=call.message.message_id, text=result_text, parse_mode="Markdown", reply_markup=markup)
-        
-    except Exception as e:
-        bot.send_message(chat_id, f"Error fetching data from FXCM: {e}")
+    rec = analysis.summary['RECOMMENDATION']
+    buy_count = analysis.summary['BUY']
+    sell_count = analysis.summary['SELL']
+    
+    if rec in ["BUY", "STRONG_BUY"]:
+        signal = "🟢 UP (CALL)"
+    elif rec in ["SELL", "STRONG_SELL"]:
+        signal = "🔴 DOWN (PUT)"
+    else:
+        signal = "⚪ NEUTRAL (Wait, no clear signal)"
+
+    result_text = (
+        f"📊 **Market Analysis ({source_used}):**\n\n"
+        f"🔹 **Asset:** {asset_name}\n"
+        f"⏱ **Expiration:** {trade_time} min\n"
+        f"📈 **Signal:** {signal}\n\n"
+        f"📋 *Indicators Summary:*\n"
+        f"Buy: {buy_count} | Sell: {sell_count}"
+    )
+    
+    markup = types.InlineKeyboardMarkup()
+    markup.add(types.InlineKeyboardButton("🔄 New Analysis", callback_data="restart"))
+    
+    bot.edit_message_text(chat_id=chat_id, message_id=call.message.message_id, text=result_text, parse_mode="Markdown", reply_markup=markup)
 
 @bot.callback_query_handler(func=lambda call: call.data == "restart")
 def restart(call):
@@ -118,3 +130,4 @@ def restart(call):
 if __name__ == "__main__":
     threading.Thread(target=run_web).start()
     bot.polling(none_stop=True)
+
