@@ -1,3 +1,7 @@
+
+import os
+import threading
+from flask import Flask
 import telebot
 from telebot import types
 from tradingview_ta import TA_Handler, Interval
@@ -6,29 +10,26 @@ from tradingview_ta import TA_Handler, Interval
 API_TOKEN = '9077092781:AAEsUaehtVmawbqX4_hbp1Fc5uiYOOnzJtg'
 bot = telebot.TeleBot(API_TOKEN)
 
-# All 21 currency pairs from your screenshots (FXCM source)
+# Mini web server so Render Free Web Service stays alive
+app = Flask(__name__)
+
+@app.route('/')
+def home():
+    return "Bot is running 24/7!"
+
+def run_web():
+    port = int(os.environ.get("PORT", 8080))
+    app.run(host="0.0.0.0", port=port)
+
+# All 21 currency pairs (FXCM source)
 ASSETS = {
-    "EUR/JPY": "EURJPY",
-    "EUR/CAD": "EURCAD",
-    "AUD/CAD": "AUDCAD",
-    "AUD/CHF": "AUDCHF",
-    "AUD/USD": "AUDUSD",
-    "CAD/CHF": "CADCHF",
-    "CAD/JPY": "CADJPY",
-    "CHF/JPY": "CHFJPY",
-    "EUR/CHF": "EURCHF",
-    "EUR/GBP": "EURGBP",
-    "EUR/USD": "EURUSD",
-    "GBP/AUD": "GBPAUD",
-    "GBP/CAD": "GBPCAD",
-    "GBP/CHF": "GBPCHF",
-    "GBP/USD": "GBPUSD",
-    "USD/CAD": "USDCAD",
-    "USD/CHF": "USDCHF",
-    "USD/JPY": "USDJPY",
-    "GBP/JPY": "GBPJPY",
-    "AUD/JPY": "AUDJPY",
-    "EUR/AUD": "EURAUD"
+    "EUR/JPY": "EURJPY", "EUR/CAD": "EURCAD", "AUD/CAD": "AUDCAD",
+    "AUD/CHF": "AUDCHF", "AUD/USD": "AUDUSD", "CAD/CHF": "CADCHF",
+    "CAD/JPY": "CADJPY", "CHF/JPY": "CHFJPY", "EUR/CHF": "EURCHF",
+    "EUR/GBP": "EURGBP", "EUR/USD": "EURUSD", "GBP/AUD": "GBPAUD",
+    "GBP/CAD": "GBPCAD", "GBP/CHF": "GBPCHF", "GBP/USD": "GBPUSD",
+    "USD/CAD": "USDCAD", "USD/CHF": "USDCHF", "USD/JPY": "USDJPY",
+    "GBP/JPY": "GBPJPY", "AUD/JPY": "AUDJPY", "EUR/AUD": "EURAUD"
 }
 
 user_data = {}
@@ -67,7 +68,6 @@ def analyze_market(call):
     
     bot.edit_message_text(chat_id=chat_id, message_id=call.message.message_id, text="⏳ Analyzing FXCM market data...")
     
-    # Select appropriate TradingView timeframe based on expiration time
     if trade_time in ["1", "2"]:
         tf = Interval.INTERVAL_1_MINUTE
     elif trade_time in ["5", "10"]:
@@ -115,4 +115,6 @@ def analyze_market(call):
 def restart(call):
     send_welcome(call.message)
 
-bot.polling(none_stop=True)
+if __name__ == "__main__":
+    threading.Thread(target=run_web).start()
+    bot.polling(none_stop=True)
