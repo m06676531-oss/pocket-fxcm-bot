@@ -52,8 +52,8 @@ def select_time(call):
     bot.edit_message_text(
         chat_id=call.message.chat.id,
         message_id=call.message.message_id,
-        text=f"Asset: **{asset_name}**\nSelect expiration time:",
-        parse_mode="Markdown",
+        text=f"Asset: <b>{asset_name}</b>\nSelect expiration time:",
+        parse_mode="HTML",
         reply_markup=markup
     )
 
@@ -76,7 +76,7 @@ def analyze_market(call):
     signal = None
     details = ""
 
-    # 1. Try TradingView (FXCM / FX_IDC) with 5-second timeout
+    # 1. Try TradingView (FXCM / FX_IDC)
     for exchange_name in ["FXCM", "FX_IDC"]:
         try:
             handler = TA_Handler(
@@ -103,7 +103,7 @@ def analyze_market(call):
         except Exception:
             continue
 
-    # 2. Fallback to Yahoo Finance if TradingView is closed/blocked
+    # 2. Fallback to Yahoo Finance
     if signal is None:
         try:
             df = yf.download(f"{symbol}=X", period="5d", interval="5m", progress=False)
@@ -124,17 +124,17 @@ def analyze_market(call):
         details = "Try again on Monday when Forex opens."
 
     result_text = (
-        f"📊 **Market Analysis:**\n\n"
-        f"🔹 **Asset:** {asset_name}\n"
-        f"⏱ **Expiration:** {trade_time} min\n"
-        f"📈 **Signal:** {signal}\n\n"
-        f"📋 _{details}_"
+        f"📊 <b>Market Analysis:</b>\n\n"
+        f"🔹 <b>Asset:</b> {asset_name}\n"
+        f"⏱ <b>Expiration:</b> {trade_time} min\n"
+        f"📈 <b>Signal:</b> {signal}\n\n"
+        f"📋 <i>{details}</i>"
     )
     
     markup = types.InlineKeyboardMarkup()
     markup.add(types.InlineKeyboardButton("🔄 New Analysis", callback_data="restart"))
     
-    bot.edit_message_text(chat_id=chat_id, message_id=call.message.message_id, text=result_text, parse_mode="Markdown", reply_markup=markup)
+    bot.edit_message_text(chat_id=chat_id, message_id=call.message.message_id, text=result_text, parse_mode="HTML", reply_markup=markup)
 
 @bot.callback_query_handler(func=lambda call: call.data == "restart")
 def restart(call):
